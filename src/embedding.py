@@ -4,6 +4,7 @@ import os
 import tiktoken
 import openai
 from dotenv import load_dotenv
+from .config.globals import EMBEDDING_MODEL
 
 class EmbeddingGenerator:
     def __init__(self):
@@ -21,7 +22,7 @@ class EmbeddingGenerator:
         for chunk in chunks:
             response = openai.embeddings.create(
                 input=chunk,
-                model="text-embedding-ada-002"
+                model=EMBEDDING_MODEL  # Use text-embedding-3-large
             )
             embeddings.append(response.data[0].embedding)
         return embeddings

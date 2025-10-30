@@ -22,6 +22,7 @@ from ..config.globals import (
     FREQUENCY_PENALTY,
     PRESENCE_PENALTY,
     PINECONE_INDEX_NAME,
+    EMBEDDING_MODEL,
     DEFAULT_FALLBACK_MESSAGE,
 )
 
@@ -48,7 +49,8 @@ class QueryService:
         """Lazy load embedding model."""
         if self._embedding_model is None:
             self._embedding_model = OpenAIEmbeddings(
-                api_key=SecretStr(self.openai_api_key)
+                api_key=SecretStr(self.openai_api_key),
+                model=EMBEDDING_MODEL  # Use text-embedding-3-large
             )
         return self._embedding_model
 

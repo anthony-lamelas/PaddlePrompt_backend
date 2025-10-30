@@ -21,6 +21,7 @@ from .config.globals import (
     RETRIEVER_K,
     RETRIEVER_SCORE_THRESHOLD,
     PINECONE_INDEX_NAME,
+    EMBEDDING_MODEL,
     DEFAULT_FALLBACK_MESSAGE,
 )
 
@@ -40,7 +41,10 @@ def setup_qa_chain():
     index = pc.Index(PINECONE_INDEX_NAME)
 
     # Set up OpenAI components
-    embedding_model = OpenAIEmbeddings(api_key=SecretStr(openai_api_key))
+    embedding_model = OpenAIEmbeddings(
+        api_key=SecretStr(openai_api_key),
+        model=EMBEDDING_MODEL  
+    )
     llm = ChatOpenAI(
         temperature=LLM_TEMPERATURE, 
         api_key=SecretStr(openai_api_key),
@@ -85,7 +89,10 @@ def setup_qa_chain_with_history():
     index = pc.Index(PINECONE_INDEX_NAME)
 
     # Set up OpenAI components
-    embedding_model = OpenAIEmbeddings(api_key=SecretStr(openai_api_key))
+    embedding_model = OpenAIEmbeddings(
+        api_key=SecretStr(openai_api_key),
+        model=EMBEDDING_MODEL  # Use text-embedding-3-large
+    )
     llm = ChatOpenAI(
         temperature=LLM_TEMPERATURE_WITH_HISTORY, 
         api_key=SecretStr(openai_api_key),
