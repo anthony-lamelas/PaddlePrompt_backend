@@ -1,7 +1,10 @@
 """Flask API server for the document query system."""
 
+from collections import OrderedDict
 from flask import Flask, request, jsonify
 from flask_cors import CORS
+from werkzeug.exceptions import HTTPException
+import logging
 import os
 from dotenv import load_dotenv
 from src.query import query_documents_with_history
@@ -9,8 +12,33 @@ from src.query import query_documents_with_history
 load_dotenv()
 
 app = Flask(__name__)
+app.config['MAX_CONTENT_LENGTH'] = 256 * 1024  # Reject request bodies over 256KB
 
-conversation_sessions = {}
+logger = logging.getLogger(__name__)
+
+MAX_SESSIONS = 1000
+MAX_SESSION_ID_LENGTH = 128
+MAX_HISTORY_MESSAGES = 10
+MAX_MESSAGE_CHARS = 8000
+
+conversation_sessions = OrderedDict()
+
+
+def validate_conversation_history(history):
+    """Return an error message if the client-supplied history is malformed, else None."""
+    if not isinstance(history, list):
+        return "'conversation_history' must be a list"
+    for msg in history[-MAX_HISTORY_MESSAGES:]:
+        if not isinstance(msg, dict):
+            return "Each conversation message must be an object"
+        if msg.get('role') not in ('user', 'assistant'):
+            return "Message role must be either 'user' or 'assistant'"
+        content = msg.get('content')
+        if not isinstance(content, str):
+            return "Message content must be a string"
+        if len(content) > MAX_MESSAGE_CHARS:
+            return f"Message content too long. Maximum length is {MAX_MESSAGE_CHARS} characters"
+    return None
 
 if os.environ.get('FLASK_ENV') == 'production':
     CORS(app, origins=[
@@ -24,7 +52,7 @@ else:
          origins="*", 
          methods=['GET', 'POST', 'OPTIONS'],  
          allow_headers=['Content-Type', 'Authorization'], 
-         supports_credentials=True) 
+         supports_credentials=False) 
 
 @app.after_request
 def after_request(response):
@@ -58,7 +86,13 @@ def query_endpoint():
                 "status": "error"
             }), 400
         
-        data = request.get_json()
+        data = request.get_json(silent=True)
+        
+        if not isinstance(data, dict):
+            return jsonify({
+                "error": "Request body must be a JSON object",
+                "status": "error"
+            }), 400
         
         if 'question' not in data:
             return jsonify({
@@ -66,9 +100,28 @@ def query_endpoint():
                 "status": "error"
             }), 400
         
+        if not isinstance(data['question'], str):
+            return jsonify({
+                "error": "'question' must be a string",
+                "status": "error"
+            }), 400
+        
         question = data['question'].strip()
         session_id = data.get('session_id', 'default')
         conversation_history = data.get('conversation_history', [])
+        
+        if not isinstance(session_id, str) or len(session_id) > MAX_SESSION_ID_LENGTH:
+            return jsonify({
+                "error": f"'session_id' must be a string of at most {MAX_SESSION_ID_LENGTH} characters",
+                "status": "error"
+            }), 400
+        
+        history_error = validate_conversation_history(conversation_history)
+        if history_error:
+            return jsonify({
+                "error": history_error,
+                "status": "error"
+            }), 400
         
         if not question:
             return jsonify({
@@ -84,10 +137,10 @@ def query_endpoint():
                 "status": "error"
             }), 400
         
-        if session_id not in conversation_sessions:
-            conversation_sessions[session_id] = []
-        
-        conversation_sessions[session_id] = conversation_history[-10:]  # Last 10 messages (5 exchanges)
+        conversation_sessions[session_id] = conversation_history[-MAX_HISTORY_MESSAGES:]  # Last 10 messages (5 exchanges)
+        conversation_sessions.move_to_end(session_id)
+        while len(conversation_sessions) > MAX_SESSIONS:
+            conversation_sessions.popitem(last=False)  # Evict least recently used session
         
         answer = query_documents_with_history(question, conversation_sessions[session_id])
         
@@ -101,9 +154,12 @@ def query_endpoint():
             "status": "success"
         })
         
-    except Exception as e:
+    except HTTPException:
+        raise  # e.g. 413 when the body exceeds MAX_CONTENT_LENGTH
+    except Exception:
+        logger.exception("Unhandled error in %s", request.path)
         return jsonify({
-            "error": f"Internal server error: {str(e)}",
+            "error": "Internal server error",
             "status": "error"
         }), 500
 
@@ -123,14 +179,16 @@ def query_get_info():
 def clear_session():
 
     try:
-        data = request.get_json() if request.is_json else {}
+        data = request.get_json(silent=True) if request.is_json else {}
+        if not isinstance(data, dict):
+            data = {}
         session_id = data.get('session_id')
         
         if session_id:
-            if session_id in conversation_sessions:
+            if isinstance(session_id, str) and session_id in conversation_sessions:
                 del conversation_sessions[session_id]
                 return jsonify({
-                    "message": f"Session {session_id} cleared successfully",
+                    "message": "Session cleared successfully",
                     "status": "success"
                 })
             else:
@@ -161,9 +219,12 @@ def clear_session():
                 "status": "success"
             })
             
-    except Exception as e:
+    except HTTPException:
+        raise  # e.g. 413 when the body exceeds MAX_CONTENT_LENGTH
+    except Exception:
+        logger.exception("Unhandled error in %s", request.path)
         return jsonify({
-            "error": f"Internal server error: {str(e)}",
+            "error": "Internal server error",
             "status": "error"
         }), 500
 
@@ -172,7 +233,6 @@ def sessions_info():
     """Get information about active sessions."""
     return jsonify({
         "active_sessions": len(conversation_sessions),
-        "session_ids": list(conversation_sessions.keys())[:10],  
         "status": "success"
     })
 

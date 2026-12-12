@@ -25,7 +25,6 @@ class ErrorResponse(BaseModel):
 class SessionsInfoResponse(BaseModel):
     """Response model for sessions info endpoint."""
     active_sessions: int = Field(..., description="Number of active sessions")
-    session_ids: List[str] = Field(..., description="List of session IDs (max 10)")
     status: str = Field(default="success", description="Response status")
 
 

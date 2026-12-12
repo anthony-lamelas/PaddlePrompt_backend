@@ -1,8 +1,10 @@
 """Service for managing conversation sessions."""
 
+from collections import OrderedDict
 from typing import Dict, List, Optional, Any
 from ..config.globals import (
     MAX_CONVERSATION_HISTORY,
+    MAX_SESSIONS,
     MAX_SESSIONS_BEFORE_CLEANUP,
     SESSIONS_TO_KEEP_AFTER_CLEANUP,
 )
@@ -13,7 +15,7 @@ class SessionService:
 
     def __init__(self):
         """Initialize the session service."""
-        self.conversation_sessions: Dict[str, List[Dict[str, str]]] = {}
+        self.conversation_sessions: Dict[str, List[Dict[str, str]]] = OrderedDict()
 
     def get_session(self, session_id: str) -> List[Dict[str, str]]:
         """Get conversation history for a session.
@@ -41,9 +43,6 @@ class SessionService:
             question: The user's question
             answer: The assistant's answer
         """
-        if session_id not in self.conversation_sessions:
-            self.conversation_sessions[session_id] = []
-        
         # Store last MAX_CONVERSATION_HISTORY messages
         self.conversation_sessions[session_id] = conversation_history[-MAX_CONVERSATION_HISTORY:]
         
@@ -52,6 +51,11 @@ class SessionService:
             {"role": "user", "content": question},
             {"role": "assistant", "content": answer}
         ])
+        self.conversation_sessions.move_to_end(session_id)
+
+        # Evict least recently used sessions beyond the cap
+        while len(self.conversation_sessions) > MAX_SESSIONS:
+            self.conversation_sessions.popitem(last=False)
 
     def clear_session(self, session_id: Optional[str] = None) -> Dict[str, Any]:
         """Clear a specific session or cleanup old sessions.
@@ -66,7 +70,7 @@ class SessionService:
             if session_id in self.conversation_sessions:
                 del self.conversation_sessions[session_id]
                 return {
-                    "message": f"Session {session_id} cleared successfully",
+                    "message": "Session cleared successfully",
                     "status": "success"
                 }
             else:
@@ -101,6 +105,5 @@ class SessionService:
         """
         return {
             "active_sessions": len(self.conversation_sessions),
-            "session_ids": list(self.conversation_sessions.keys())[:10],
             "status": "success"
         }
