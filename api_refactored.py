@@ -10,6 +10,7 @@ from src.routes import register_blueprints
 load_dotenv()
 
 app = Flask(__name__)
+app.config['MAX_CONTENT_LENGTH'] = 256 * 1024  # Reject request bodies over 256KB
 
 # ==================== CORS Configuration ====================
 if os.environ.get('FLASK_ENV') == 'production':
@@ -24,7 +25,7 @@ else:
          origins="*", 
          methods=['GET', 'POST', 'OPTIONS'],  
          allow_headers=['Content-Type', 'Authorization'], 
-         supports_credentials=True) 
+         supports_credentials=False) 
 
 
 @app.after_request
@@ -48,9 +49,11 @@ register_blueprints(app)
 
 if __name__ == '__main__':
     port = int(os.environ.get('PORT', 5000))
+    # Debug mode (Werkzeug debugger) is opt-in and only ever bound to localhost
+    debug = os.environ.get('FLASK_DEBUG') == '1'
     
     app.run(
-        host='0.0.0.0',
+        host='127.0.0.1' if debug else '0.0.0.0',
         port=port,
-        debug=os.environ.get('FLASK_ENV') != 'production'
+        debug=debug
     )

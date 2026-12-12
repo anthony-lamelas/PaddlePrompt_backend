@@ -1,7 +1,10 @@
 """Query-related routes."""
 
+import logging
+
 from flask import Blueprint, request, jsonify
 from pydantic import ValidationError
+from werkzeug.exceptions import HTTPException
 
 from ..models.requests import QueryRequest, ClearSessionRequest
 from ..models.responses import QueryResponse, ErrorResponse, SessionsInfoResponse
@@ -9,6 +12,8 @@ from ..services.query_service import QueryService
 from ..services.session_service import SessionService
 
 query_bp = Blueprint('query', __name__)
+
+logger = logging.getLogger(__name__)
 
 # Initialize services (singleton pattern)
 query_service = QueryService()
@@ -61,7 +66,11 @@ def query_endpoint():
                 error="Request must be JSON"
             ).dict()), 400
         
-        data = request.get_json()
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict):
+            return jsonify(ErrorResponse(
+                error="Request body must be a JSON object"
+            ).dict()), 400
         
         # Validate request using Pydantic model
         try:
@@ -104,9 +113,12 @@ def query_endpoint():
             answer=answer
         ).dict())
         
-    except Exception as e:
+    except HTTPException:
+        raise  # e.g. 413 when the body exceeds MAX_CONTENT_LENGTH
+    except Exception:
+        logger.exception("Unhandled error in %s", request.path)
         return jsonify(ErrorResponse(
-            error=f"Internal server error: {str(e)}"
+            error="Internal server error"
         ).dict()), 500
 
 
@@ -121,7 +133,9 @@ def clear_session():
         JSON response with result message
     """
     try:
-        data = request.get_json() if request.is_json else {}
+        data = request.get_json(silent=True) if request.is_json else {}
+        if not isinstance(data, dict):
+            data = {}
         
         # Validate request
         try:
@@ -134,9 +148,12 @@ def clear_session():
         result = session_service.clear_session(clear_request.session_id)
         return jsonify(result)
             
-    except Exception as e:
+    except HTTPException:
+        raise  # e.g. 413 when the body exceeds MAX_CONTENT_LENGTH
+    except Exception:
+        logger.exception("Unhandled error in %s", request.path)
         return jsonify(ErrorResponse(
-            error=f"Internal server error: {str(e)}"
+            error="Internal server error"
         ).dict()), 500
 
 

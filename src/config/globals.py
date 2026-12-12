@@ -18,6 +18,7 @@ MAX_QUESTION_WORDS = 500
 MAX_CONVERSATION_HISTORY = 20  # Store last 20 messages (10 exchanges)
 MAX_SESSIONS_BEFORE_CLEANUP = 100
 SESSIONS_TO_KEEP_AFTER_CLEANUP = 50
+MAX_SESSIONS = 1000  # Hard cap on in-memory sessions; least recently used are evicted
 
 SYSTEM_PROMPT = (
     "You are an AI assistant that answers questions about concrete canoe projects, proposals, engineering, and related technical topics. "
